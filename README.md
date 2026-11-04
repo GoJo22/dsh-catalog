@@ -43,20 +43,27 @@ English | [中文](README.zh-CN.md)
 
 | Source | Skill location (scan roots) | Parser |
 |---|---|---|
-| DeepSeek Harness | `~/.dsh/skills`, `~/.agents/skills` (each direct child = one collection) | skill_md |
+| DeepSeek Harness | `~/.agents/skills` (each child = one collection), `~/.dsh/skills` (the whole root = one collection) | skill_md |
 
 Three-level structure: **collection › category › command**. Core rules
 (mirroring "how DSH reads skills"):
 
-- **Collection = the file name one level below a skills root.** DSH reads
-  skills from `~/.dsh/skills` and `~/.agents/skills` (project-level
-  `<project>/.dsh/skills` and `<project>/.agents/skills` exist too; this
-  plugin does not scan those yet). Each direct child is a collection:
-  - `<root>/<name>/SKILL.md` — single-skill collection
-  - `<root>/<name>/skills/<s>/SKILL.md` — skill-pack collection, one command
-    per skill inside the pack
-  - `<root>/<name>.md` — loose skill collection (name = file stem)
-  - pure resource directories (neither layout) are skipped entirely
+- **How a collection is cut depends on the path** — `~/.agents/skills` and
+  every other root follow different rules:
+  - **`~/.agents/skills`**: each direct child becomes its own collection,
+    **named after the child**. The children here are installed skill packs
+    (one pack, many commands):
+    - `<name>/SKILL.md` — single-skill collection
+    - `<name>/skills/<s>/SKILL.md` — skill-pack collection, one command per
+      skill inside the pack
+    - `<name>.md` — loose skill collection (name = file stem)
+    - pure resource directories (neither layout) are skipped entirely
+  - **Every other root (e.g. `~/.dsh/skills`)**: the **whole root is one
+    collection, named after the root path** (home-relative, shown as
+    `.dsh/skills`). Those roots hold independent single skills; naming a
+    collection per child would explode into dozens of one-command
+    collections and drown the real grouping. Inside the path collection the
+    skills are grouped by **category** instead.
 - **Category** has three sources, highest priority first:
   1. **Custom categories** saved in the panel (see below)
   2. the skill frontmatter's `category`

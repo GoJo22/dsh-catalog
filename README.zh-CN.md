@@ -33,17 +33,21 @@ DSH 原生支持「/」调用，因此本插件只负责**分类与浏览**，�
 
 | 来源 | 技能位置（扫描根） | 解析方式 |
 |---|---|---|
-| DeepSeek Harness | `~/.dsh/skills`、`~/.agents/skills`（root 直下一层每个子项 = 一个集合） | skill_md |
+| DeepSeek Harness | `~/.agents/skills`（每个子项 = 一个集合）、`~/.dsh/skills`（整根 = 一个集合） | skill_md |
 
 三级结构：**集合 › 分类 › 命令**。核心规则（对齐「DSH 怎么读 skills」）：
 
-- **集合 = 技能根目录直下一层的文件名**。DSH 读取 skills 的根是 `~/.dsh/skills`、
-  `~/.agents/skills`（另有项目级 `<project>/.dsh/skills`、`<project>/.agents/skills`，
-  本插件暂不扫项目级），根下每个子项各成一个集合：
-  - `<root>/<name>/SKILL.md` —— 单技能集合（如 `agent-reach`）
-  - `<root>/<name>/skills/<s>/SKILL.md` —— 技能包集合，包内每个技能一条命令
-  - `<root>/<name>.md` —— 散装技能集合（集合名取文件干名）
-  - 纯资源目录（两种布局都没有）整个跳过
+- **集合怎么切，取决于路径**（`~/.agents/skills` 与其它路径规则不同）：
+  - **`~/.agents/skills`**：root 下每个子项各成一个集合，**集合名 = 子项名**——
+    这里的子项是装好的技能包（一包多命令）：
+    - `<name>/SKILL.md` —— 单技能集合（如 `agent-reach`）
+    - `<name>/skills/<s>/SKILL.md` —— 技能包集合，包内每个技能一条命令
+    - `<name>.md` —— 散装技能集合（集合名取文件干名）
+    - 纯资源目录（两种布局都没有）整个跳过
+  - **其它路径（如 `~/.dsh/skills`）**：**整个根 = 一个集合，集合名 = 根路径**
+    （home 相对，显示为 `.dsh/skills`）。这些路径里装的是一堆互相独立的技能，
+    若按子项命名会炸出几十个只有一条命令的合集、把分组彻底冲散；并进一个集合后，
+    它们改由「分类」层聚合，分组才看得清。
 - **分类** 有三层来源，**优先级由高到低**：
   1. **自定义分类**（用户在面板「⚙ 分类」粘贴保存，见下节）
   2. 技能 frontmatter 的 `category`

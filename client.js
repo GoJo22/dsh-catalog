@@ -967,6 +967,16 @@ window.__ModuleLoader__.load({
       //   uiSession.current 是 BindingSource，.value 已经是活动会话的「物化对象」，
       //   其 .props.inputActions 即该会话 facade —— 含 setDraft(text)/captureInsertion()/insertText(text, span)。
       //   （注意：不要再对 .value 调 materialize()，那是把物化结果当 binding 传回，会解析失败。）
+      //
+      // 语义差别（必须走 insertText，不能用 setDraft）：
+      //   insertText(text, span)  = 在给定 span 处插入一段可撤销文本，**保留原有内容**；
+      //   setDraft(text)          = 用 text **整体替换**草稿 —— 用户已写的中文/描述会被清空。
+      // 旧实现把 setDraft 放在最前面，这正是"对话里有内容时点插入会清空"的根因。
+      // captureInsertion() 在没有选区时返回「文档末尾的折叠光标」（源码 caretSpan），
+      // 所以 insertText 天然等价于「追加到草稿末尾」，正是我们要的行为。
+      // insertText 只在 span.draftRev 与当前 rev 一致、且编辑器可编辑时才生效，
+      // 被拒就重新 capture 一次再试；仍然失败也**绝不**退回 setDraft（那等于清空用户内容），
+      // 改走复制，让用户自己粘贴。
       function insertToComposer(cmd) {
         const text = (cmd.slash || "/" + cmd.name) + " ";
         try {
@@ -980,19 +990,26 @@ window.__ModuleLoader__.load({
           // 兜底路径：直接在 app 域取（可能落到无会话的 resident shell，多数情况仍可用）
           if (!ia && uiSession && uiSession.inputActions) ia = uiSession.inputActions;
           if (ia) {
-            // setDraft(text) 最稳：直接把整段草稿写入当前对话输入框，无需 span
+            // 首选：光标处插入，保留已有内容
+            if (typeof ia.captureInsertion === "function" && typeof ia.insertText === "function") {
+              for (let attempt = 0; attempt < 2; attempt++) {
+                const span = ia.captureInsertion();
+                if (!span) continue;
+                if (ia.insertText(text, span)) {
+                  setToast("已插入对话：" + text.trim());
+                  return;
+                }
+              }
+              // API 在但被拒（会话提交中 / 只读 / rev 冲突）：不碰 setDraft，退回复制
+              console.warn("[dsh-catalog] insertText rejected; falling back to copy");
+              copy(cmd);
+              return;
+            }
+            // 只有老版本 DSH 完全没有插入 API 时，才用 setDraft（唯一可用手段，语义是覆盖）
             if (typeof ia.setDraft === "function") {
               ia.setDraft(text);
               setToast("已插入对话：" + text.trim());
               return;
-            }
-            // 兼容：caret 处插入（保留已有内容）
-            if (typeof ia.captureInsertion === "function" && typeof ia.insertText === "function") {
-              const span = ia.captureInsertion();
-              if (span && ia.insertText(text, span)) {
-                setToast("已插入对话：" + text.trim());
-                return;
-              }
             }
           }
         } catch (e) {

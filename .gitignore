@@ -9,6 +9,9 @@ assets/panel-url.txt
 .tmp-*
 *.log
 
+# 编辑器/助手工作区数据（不含源码）
+.workbuddy/
+
 # npm 发布产物（npm pack / publish 可能落在 cwd）
 *.tgz
 *.tar.gz
