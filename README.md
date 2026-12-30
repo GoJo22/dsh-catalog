@@ -21,8 +21,16 @@ English | [中文](README.zh-CN.md)
 - **Refresh**: the ↻ button re-scans `SKILL.md` from disk.
 - **Click to insert**: clicking a command card writes `/command` straight into
   the **current conversation input** (via DSH's
-  `uiSession.current.value.props.inputActions`, preferring `setDraft(text)`);
-  falls back to copying to the clipboard when the composer is unavailable.
+  `uiSession.current.value.props.inputActions`, preferring `captureInsertion` +
+  `insertText` so existing draft text is preserved); falls back to copying to
+  the clipboard when insertion is rejected or unavailable.
+- **Enable/disable switches (model-invocable)**: selecting a collection shows a
+  **tri-state master switch** to the right of the search box (all on / all off /
+  partial, with `X/Y enabled`), applying to every skill in that collection; each
+  card also has its **own switch**. Switches read/write `disable-model-invocation`
+  in `SKILL.md` frontmatter, sharing the exact mechanism with DSH's own skill
+  explorer. Disabled rows are dimmed but kept visible. See
+  [Skill enable/disable switches](#skill-enabledisable-switches).
 - **Right-click for details**: right-click a command card for an info card
   explaining what it does (your custom note takes precedence — see below).
   The card flips away from viewport edges; it closes on left-click elsewhere,
@@ -221,6 +229,43 @@ a command is missing.
 | POST | `/api/notes` | Save. body: `{ text \| notes, collection, mode }` |
 | POST | `/api/notes/reset` | Clear all custom notes |
 
+## Skill enable/disable switches
+
+Controls whether DSH exposes a skill to the **model**. Each switch adds or
+removes `disable-model-invocation: true` in the skill's `SKILL.md` frontmatter —
+the same field used by DSH and by
+`@linxin666/dsh-client-ui-skill-explorer`, so both panels stay in sync.
+
+### How to
+
+- **Master switch**: select a collection first; a tri-state switch appears to
+  the right of the search box (all on / all off / partial, with `X/Y enabled`).
+  It applies to **every skill in that collection**, unaffected by category or
+  search filters; hidden when "All collections" is selected.
+- **Per-skill switch**: one on the right of each card. Clicking it does not
+  trigger click-to-insert; disabled cards are **dimmed, never hidden**, and can
+  still be right-clicked for details or clicked to insert.
+
+### Semantics and limits
+
+- DSH's official semantics: `disable-model-invocation: true` removes the skill
+  from model-facing catalogs and loaders; manual `/command` invocation still
+  works. Disabling never deletes the skill file.
+- Writes only add/remove that single frontmatter line, leaving the rest of the
+  file untouched, and edit in place (no rename) so symlink targets are not
+  replaced with regular files.
+- Before writing, `name + path` is verified against a fresh scan to avoid
+  hitting a same-named skill elsewhere; bulk writes report per-item results
+  instead of silently swallowing failures.
+- Provider-registered skills with no local `SKILL.md` path get no switch.
+
+### HTTP API
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/enabled?collection=X` | Read enabled state (also returned as each command's `enabled` field in `/api/catalog`) |
+| POST | `/api/enabled` | Single `{ name, path, enabled }` or bulk `{ collection, enabled }` |
+
 ## Install (DSH plugin)
 
 ```bash
@@ -315,7 +360,7 @@ dsh-catalog/
   lib/store.js          User-data directory + legacy-location migration
   lib/server.js         Panel data HTTP service (/api/catalog, /api/refresh,
                         /api/mode, /api/custom R/W, /api/custom/reset,
-                        /api/notes R/W, /api/notes/reset)
+                        /api/notes R/W, /api/notes/reset, /api/enabled R/W)
   client.js             DSH browser entry: registers via window.__ModuleLoader__.load
                         sidebar icon (sidebar.footer.action) + right panel
                         (sidebarRight), native React components, data via

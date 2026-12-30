@@ -16,8 +16,13 @@ DSH 原生支持「/」调用，因此本插件只负责**分类与浏览**，�
 - **刷新**：「↻ 刷新」触发真实重扫，重新读取磁盘上的 SKILL.md；端口冲突时自动顺延
   （8765→8769），客户端顺序探测候选端口、命中即停。
 - **点击插入对话**：面板中点击命令卡片即把 `/命令` 直接写入**当前对话输入框**
-  （经 DSH `uiSession.current.value.props.inputActions` 通道，精确命中当前激活会话的
-  composer，优先 `setDraft(text)` 整段写入；若对话输入框不可用或服务缺失，则回退为复制到剪贴板）。
+  （经 DSH `uiSession.current.value.props.inputActions` 通道，优先 `captureInsertion` +
+  `insertText` 在光标处插入，保留已有草稿；若插入被拒或服务缺失，则回退为复制到剪贴板）。
+- **技能启停开关（model-invocable）**：选中集合后，搜索框右侧出现**总开关**（全开 / 全关 /
+  部分开三态，显示 `已启用 X/Y`），一次作用于该集合的全部技能；每张卡片右侧有**单独开关**。
+  开关改写 `SKILL.md` frontmatter 的 `disable-model-invocation`，与 DSH 官方技能中心共用
+  同一机制——关闭后模型侧不再加载该技能，手动 `/` 调用不受影响。关闭行置灰保留，仍可右键
+  看说明、点卡片插入。详见[「技能启停开关」](#技能启停开关)。
 - **右键看说明**：在命令卡片上**点右键**弹出信息卡，显示这个命令是做什么的
   （有自定义说明时优先显示，见下节）；靠近视口边缘自动翻转；再右键同一张卡片即关闭，
   其它关闭方式：左键点别处、按 Esc、滚动列表、点卡片上的 ✕。
@@ -201,6 +206,37 @@ QA & Testing /qa-plan /smoke-check /soak-test /regression-suite
 | POST | `/api/notes` | 保存。body: `{ text \| notes, collection, mode }` |
 | POST | `/api/notes/reset` | 清空全部自定义说明 |
 
+## 技能启停开关
+
+控制 DSH 是否把某个技能提供给**模型**调用。开关直接读写 `SKILL.md` frontmatter 的
+`disable-model-invocation: true`（关闭时写入、开启时删除），与 DSH 及其
+`@linxin666/dsh-client-ui-skill-explorer` 技能中心共用同一字段，两边状态互通。
+
+### 怎么用
+
+- **总开关**：先在下拉里选中某个集合，搜索框右侧出现三态开关——全开、全关、
+  部分开（横杠），旁边显示 `已启用 X/Y`。作用范围是**该集合的全部技能**，
+  不受分类和搜索筛选影响；未选集合时不显示。
+- **单独开关**：每张技能卡片右侧一个开关，只改这一条技能。点击开关不会触发
+  「插入对话」；关闭的卡片文字置灰但**不隐藏**，仍可右键看说明、点卡片插入。
+
+### 语义与边界
+
+- DSH 官方语义：`disable-model-invocation: true` 只把技能移出**模型**可见目录与加载器，
+  人手动打 `/命令` 仍可调用。因此关闭 ≠ 删除技能文件。
+- 写入只增删 `disable-model-invocation: true` 一行，保留 frontmatter 与正文其他内容；
+  就地改写，不通过 rename 替换文件，因此软链接目标不会被替换成普通文件。
+- 写前用最新扫描结果核对「技能名 + 路径」完全匹配，避免同名技能误改；批量写入逐条
+  回报结果，失败的条目不会静默吞掉。
+- 没有本地 `SKILL.md` 路径的 provider 注册技能不显示开关（无法改写其 frontmatter）。
+
+### HTTP API
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/enabled?collection=X` | 读取单项/集合的启用状态（也随 `/api/catalog` 每条命令的 `enabled` 字段返回） |
+| POST | `/api/enabled` | 单项 `{ name, path, enabled }` 或批量 `{ collection, enabled }` |
+
 ## 安装（DSH 插件）
 
 ```bash
@@ -284,7 +320,7 @@ dsh-catalog/
   lib/store.js          用户数据目录 + 旧位置（~/.skill-catalog）自动迁移
   lib/server.js         面板数据 HTTP 服务（/api/catalog、/api/refresh、/api/mode、
                          /api/custom 读写、/api/custom/reset、
-                         /api/notes 读写、/api/notes/reset）
+                         /api/notes 读写、/api/notes/reset、/api/enabled 读写）
   client.js             DSH 浏览器半侧入口：window.__ModuleLoader__.load 注册
                          侧边栏图标（sidebar.footer.action）+ 右列面板（sidebarRight），
                          React 组件原生渲染，数据经 /api/catalog 获取

@@ -263,6 +263,21 @@ window.__ModuleLoader__.load({
         fontWeight: 400,
         verticalAlign: "middle",
       },
+      // ---- 启停开关 ----
+      searchRow: {
+        flex: "1 1 100%",
+        minWidth: 0,
+        display: "flex",
+        alignItems: "center",
+        gap: 6,
+      },
+      masterCount: {
+        fontSize: 11,
+        whiteSpace: "nowrap",
+        color: "var(--dsw-alias-label-tertiary, #86909c)",
+      },
+      cardRow: { display: "flex", alignItems: "center", gap: 8 },
+      cardBody: { flex: 1, minWidth: 0 },
     };
 
     function CatalogIcon(props) {
@@ -788,6 +803,61 @@ window.__ModuleLoader__.load({
       );
     }
 
+    // role=switch 三态：mixed 表示集合内部分开/部分关，点击视为「全部开启」
+    function Switch(props) {
+      const on = !!props.checked;
+      const mixed = !!props.mixed;
+      const active = on || mixed;
+      return h(
+        "button",
+        {
+          type: "button",
+          role: "switch",
+          "aria-checked": mixed ? "mixed" : on ? "true" : "false",
+          title: props.title,
+          disabled: !!props.disabled,
+          onMouseDown: (e) => e.stopPropagation(),
+          onClick: (e) => {
+            e.stopPropagation();
+            props.onChange(!on);
+          },
+          style: {
+            width: 30,
+            height: 17,
+            flexShrink: 0,
+            padding: 2,
+            border:
+              "1px solid " +
+              (active
+                ? "var(--dsw-alias-state-primary, #165dff)"
+                : "var(--dsw-alias-border-l3, #c9cdd4)"),
+            borderRadius: 999,
+            cursor: props.disabled ? "not-allowed" : "pointer",
+            background: active
+              ? "var(--dsw-alias-state-primary, #165dff)"
+              : "var(--dsw-alias-bg-layer-2, #f7f8fa)",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: mixed ? "center" : on ? "flex-end" : "flex-start",
+            opacity: props.disabled ? 0.5 : 1,
+          },
+        },
+        mixed
+          ? h("span", {
+              style: { width: 8, height: 2, borderRadius: 1, background: "#fff", display: "block" },
+            })
+          : h("span", {
+              style: {
+                width: 11,
+                height: 11,
+                borderRadius: "50%",
+                display: "block",
+                background: on ? "#fff" : "var(--dsw-alias-label-tertiary, #86909c)",
+              },
+            })
+      );
+    }
+
     function CatalogPanel(props) {
       const dshCtx = props.dshCtx;
       const [base, setBase] = useState(null);
@@ -800,6 +870,7 @@ window.__ModuleLoader__.load({
       const [toast, setToast] = useState("");
       const [editing, setEditing] = useState(""); // "" | "cat" | "note"
       const [menu, setMenu] = useState(null); // { cmd, x, y } —— 右键信息卡
+      const [busyToggle, setBusyToggle] = useState(false);
 
       const load = useCallback((refresh) => {
         setLoading(true);
@@ -936,6 +1007,39 @@ window.__ModuleLoader__.load({
         }
         return true;
       });
+
+      const collCommands = useMemo(
+        () => (coll ? commands.filter((c) => c.collection === coll) : []),
+        [commands, coll]
+      );
+      const enabledCount = collCommands.filter((c) => c.enabled !== false).length;
+      const masterOn = collCommands.length > 0 && enabledCount === collCommands.length;
+      const masterMixed = enabledCount > 0 && enabledCount < collCommands.length;
+
+      function postEnabled(body) {
+        setBusyToggle(true);
+        return (base ? Promise.resolve(base) : resolveBase())
+          .then((b) =>
+            fetch(b + "/api/enabled", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body),
+            }).then((r) => r.json())
+          )
+          .then((j) => {
+            if (!j || (!j.ok && !j.failed)) {
+              throw new Error((j && j.error) || "未知错误");
+            }
+            setToast(
+              j.failed
+                ? "部分失败 " + j.failed + "/" + j.total
+                : (body.enabled ? "已开启 " : "已关闭 ") + j.succeeded + " 个"
+            );
+            return load(false);
+          })
+          .catch((e) => setToast("操作失败：" + (e && e.message ? e.message : e)))
+          .finally(() => setBusyToggle(false));
+      }
 
       function copy(cmd) {
         const text = cmd.slash || "/" + cmd.name;
@@ -1146,12 +1250,32 @@ window.__ModuleLoader__.load({
                 )
               : [h("option", { key: "none", value: "" }, "请先选择集合")]
           ),
-          h("input", {
-            style: st.search,
-            placeholder: "搜索命令 / 标题 / 描述…",
-            value: q,
-            onChange: (e) => setQ(e.target.value),
-          })
+          h(
+            "div",
+            { style: st.searchRow },
+            h("input", {
+              style: { ...st.search, flex: "1 1 auto", minWidth: 0 },
+              placeholder: "搜索命令 / 标题 / 描述…",
+              value: q,
+              onChange: (e) => setQ(e.target.value),
+            }),
+            coll
+              ? h(
+                  "div",
+                  { style: { display: "flex", alignItems: "center", gap: 6, flexShrink: 0 } },
+                  h("span", { style: st.masterCount }, "已启用 " + enabledCount + "/" + collCommands.length),
+                  h(Switch, {
+                    checked: masterOn,
+                    mixed: masterMixed,
+                    disabled: busyToggle || collCommands.length === 0,
+                    title: masterOn
+                      ? "关闭该集合全部技能（模型不再加载）"
+                      : "开启该集合全部技能（模型可加载）",
+                    onChange: (next) => postEnabled({ collection: coll, enabled: next }),
+                  })
+                )
+              : null
+          )
         ),
         error
           ? h(
@@ -1199,14 +1323,34 @@ window.__ModuleLoader__.load({
                       },
                       h(
                         "div",
-                        { style: st.slash },
-                        c.slash || "/" + c.name,
-                        c.note ? h("span", { style: st.noteBadge }, "已备注") : null
-                      ),
-                      h(
-                        "div",
-                        { style: st.meta },
-                        "[" + c.collection + " › " + c.category + "] " + (c.title || "") + (c.client ? " · " + c.client : "")
+                        { style: st.cardRow },
+                        h(
+                          "div",
+                          { style: { ...st.cardBody, opacity: c.enabled === false ? 0.55 : 1 } },
+                          h(
+                            "div",
+                            { style: st.slash },
+                            c.slash || "/" + c.name,
+                            c.note ? h("span", { style: st.noteBadge }, "已备注") : null
+                          ),
+                          h(
+                            "div",
+                            { style: st.meta },
+                            "[" + c.collection + " › " + c.category + "] " + (c.title || "") + (c.client ? " · " + c.client : "")
+                          )
+                        ),
+                        c.source_path
+                          ? h(Switch, {
+                              checked: c.enabled !== false,
+                              disabled: busyToggle,
+                              title:
+                                c.enabled === false
+                                  ? "开启该技能（模型可加载）"
+                                  : "关闭该技能（模型不再加载）",
+                              onChange: (next) =>
+                                postEnabled({ name: c.name, path: c.source_path, enabled: next }),
+                            })
+                          : null
                       )
                     )
                   ),
